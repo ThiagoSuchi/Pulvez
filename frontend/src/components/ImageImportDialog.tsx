@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   importImages,
+  isDesktopShell,
+  selectDesktopImages,
   type ImageImportProgress,
   type ZoneDto,
+  type DesktopImageSelection,
+  type ImageImportRequest,
 } from '../services/api'
 
 type ImageImportDialogProps = {
@@ -24,31 +28,52 @@ function ImageImportDialog({
   onClose,
 }: ImageImportDialogProps) {
   const [directoryPath, setDirectoryPath] = useState('')
+  const [desktopSelection, setDesktopSelection] =
+    useState<DesktopImageSelection | null>(null)
+  const [showAllFileNames, setShowAllFileNames] = useState(false)
   const [zoneId, setZoneId] = useState('')
   const [progress, setProgress] = useState<ImageImportProgress | null>(null)
   const [isImporting, setIsImporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [wasCancelled, setWasCancelled] = useState(false)
   const abortController = useRef<AbortController | null>(null)
+  const desktopMode = isDesktopShell()
 
   useEffect(() => () => abortController.current?.abort(), [])
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    let request: ImageImportRequest
+    if (desktopMode) {
+      if (!desktopSelection) {
+        setError('Selecione uma pasta ou fotografias antes de iniciar a importação.')
+        return
+      }
+      request = {
+        directoryPath: null,
+        selectionId: desktopSelection.selectionId,
+        zoneId: zoneId ? Number(zoneId) : null,
+      }
+    } else {
+      request = {
+        directoryPath: directoryPath.trim(),
+        zoneId: zoneId ? Number(zoneId) : null,
+      }
+    }
     setError(null)
     setWasCancelled(false)
     setProgress(null)
     setIsImporting(true)
+    if (desktopMode) {
+      setDesktopSelection(null)
+    }
     const controller = new AbortController()
     abortController.current = controller
 
     try {
       await importImages(
         operationId,
-        {
-          directoryPath: directoryPath.trim(),
-          zoneId: zoneId ? Number(zoneId) : null,
-        },
+        request,
         setProgress,
         controller.signal,
       )
@@ -61,6 +86,19 @@ function ImageImportDialog({
     } finally {
       abortController.current = null
       setIsImporting(false)
+    }
+  }
+
+  async function selectImages(kind: 'folder' | 'files') {
+    setError(null)
+    try {
+      const selection = await selectDesktopImages(kind)
+      if (selection) {
+        setDesktopSelection(selection)
+        setShowAllFileNames(false)
+      }
+    } catch (selectionError: unknown) {
+      setError(getError(selectionError))
     }
   }
 
@@ -89,7 +127,7 @@ function ImageImportDialog({
         <div className="dialog-heading">
           <div>
             <p className="eyebrow">FOTOGRAFIAS</p>
-            <h2 id="image-import-title">Importar pasta</h2>
+            <h2 id="image-import-title">Importar fotografias</h2>
           </div>
           <button
             className="dialog-close"
@@ -102,30 +140,101 @@ function ImageImportDialog({
         </div>
 
         <p className="dialog-description">
-          Os arquivos originais permanecerão na pasta. A API aceita apenas pastas
-          dentro das raízes locais autorizadas e importa arquivos diretamente
-          nesta pasta, sem percorrer subpastas.
+          Os arquivos originais permanecerão no local. A importação não percorre
+          subpastas e não envia fotografias para serviços externos.
         </p>
 
         {!progress?.isComplete && (
           <form onSubmit={(event) => void submit(event)}>
-            <label className="form-field">
-              <span>Caminho da pasta <span className="required-mark">*</span></span>
-              <input
-                autoFocus
-                value={directoryPath}
-                onChange={(event) => setDirectoryPath(event.target.value)}
-                placeholder="C:/Users/.../Pictures/Drone"
-                autoComplete="off"
-                spellCheck={false}
-                disabled={isImporting}
-                required
-              />
-              <small>
-                Por padrão, a pasta Imagens do usuário é autorizada. Outras raízes
-                podem ser configuradas na API.
-              </small>
-            </label>
+            {desktopMode ? (
+              <div className="form-field">
+                <span>Origem das fotografias <span className="required-mark">*</span></span>
+                <div className="dialog-actions">
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => void selectImages('folder')}
+                    disabled={isImporting}
+                  >
+                    Selecionar pasta
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => void selectImages('files')}
+                    disabled={isImporting}
+                  >
+                    Selecionar fotografias
+                  </button>
+                </div>
+                <small>
+                  Ao selecionar uma pasta, somente fotografias diretamente nela
+                  serão consideradas; as subpastas serão ignoradas.
+                </small>
+                {desktopSelection && (
+                  <div className="desktop-image-selection" aria-live="polite">
+                    <strong>
+                      {desktopSelection.fileNames.length} fotografia(s) selecionada(s)
+                    </strong>
+                    {desktopSelection.fileNames.length > 0 && (
+                      <ul>
+                        {desktopSelection.fileNames
+                          .slice(0, showAllFileNames ? undefined : 8)
+                          .map((fileName, index) => (
+                          <li key={`${index}-${fileName}`}>{fileName}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {desktopSelection.fileNames.length > 8 && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => setShowAllFileNames((showAll) => !showAll)}
+                      >
+                        {showAllFileNames
+                          ? 'Mostrar menos'
+                          : `Mostrar os outros ${desktopSelection.fileNames.length - 8} nomes`}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => {
+                        setDesktopSelection(null)
+                        setShowAllFileNames(false)
+                      }}
+                      disabled={isImporting}
+                    >
+                      Remover seleção
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <label className="form-field">
+                  <span>Caminho da pasta <span className="required-mark">*</span></span>
+                  <input
+                    autoFocus
+                    value={directoryPath}
+                    onChange={(event) => setDirectoryPath(event.target.value)}
+                    placeholder="C:/Users/.../Pictures/Drone"
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={isImporting}
+                    required
+                  />
+                  <small>
+                    No modo de desenvolvimento, a API permite apenas pastas dentro
+                    das raízes locais autorizadas.
+                  </small>
+                </label>
+                <p className="import-folder-note">
+                  São importados somente arquivos diretamente nesta pasta; as
+                  subpastas são ignoradas.
+                </p>
+              </>
+            )}
 
             <label className="form-field">
               <span>Zona <span className="optional-label">Opcional</span></span>
@@ -145,7 +254,8 @@ function ImageImportDialog({
             {wasCancelled && (
               <p className="import-cancelled" role="status">
                 Importação interrompida. Registros já confirmados foram mantidos;
-                uma nova tentativa não os duplicará.
+                selecione os arquivos novamente para continuar. Os registros já
+                confirmados não serão duplicados.
               </p>
             )}
 
@@ -191,7 +301,12 @@ function ImageImportDialog({
               <button
                 type="submit"
                 className="button button-primary"
-                disabled={isImporting}
+                disabled={
+                  isImporting ||
+                  (desktopMode
+                    ? !desktopSelection
+                    : directoryPath.trim().length === 0)
+                }
               >
                 {isImporting ? 'Importando...' : 'Importar fotografias'}
               </button>

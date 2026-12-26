@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Pulvez.Desktop/Pulvez.Desktop.csproj" />
+  </Folder>
+</Solution>

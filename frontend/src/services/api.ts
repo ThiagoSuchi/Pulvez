@@ -22,6 +22,24 @@ export type ZoneRequest = {
   name: string
 }
 
+export type ZoneImageDto = {
+  id: number
+  fileName: string
+  fileSize: number
+  capturedAt: string | null
+  latitude: number | null
+  longitude: number | null
+  importedAt: string
+  metadataStatus: string
+}
+
+export type ZoneImagesPageDto = {
+  items: ZoneImageDto[]
+  page: number
+  pageSize: number
+  totalCount: number
+}
+
 export type GeoJsonPolygon = {
   type: 'Polygon'
   coordinates: number[][][]
@@ -57,8 +75,40 @@ export type LotImageSelectionDto = {
 }
 
 export type ImageImportRequest = {
-  directoryPath: string
+  directoryPath: string | null
   zoneId: number | null
+  selectionId?: string
+}
+
+export type DesktopImageSelection = {
+  selectionId: string
+  fileNames: string[]
+}
+
+type DesktopSelectionMessage = {
+  type: 'selection-result'
+  requestId: string
+  selectionId?: string | null
+  fileNames?: string[]
+  error?: string
+}
+
+type DesktopWebView = {
+  postMessage: (message: unknown) => void
+  addEventListener: (
+    type: 'message',
+    listener: (event: MessageEvent<unknown>) => void,
+  ) => void
+  removeEventListener: (
+    type: 'message',
+    listener: (event: MessageEvent<unknown>) => void,
+  ) => void
+}
+
+declare global {
+  interface Window {
+    chrome?: { webview?: DesktopWebView }
+  }
 }
 
 export type ImageImportProgress = {
@@ -130,6 +180,61 @@ export async function checkApiConnection(signal: AbortSignal): Promise<void> {
   if (!response.ok) {
     throw new Error(`A API respondeu com o status HTTP ${response.status}.`)
   }
+}
+
+export function isDesktopShell(): boolean {
+  return typeof window !== 'undefined' && window.chrome?.webview !== undefined
+}
+
+export function selectDesktopImages(
+  kind: 'folder' | 'files',
+): Promise<DesktopImageSelection | null> {
+  const webView = window.chrome?.webview
+  if (!webView) {
+    return Promise.reject(new Error('A seleção nativa está disponível somente no aplicativo desktop.'))
+  }
+
+  const requestId = crypto.randomUUID()
+  return new Promise((resolve, reject) => {
+    const onMessage = (event: MessageEvent<unknown>) => {
+      if (
+        !isRecord(event.data) ||
+        event.data.type !== 'selection-result' ||
+        event.data.requestId !== requestId
+      ) {
+        return
+      }
+
+      webView.removeEventListener('message', onMessage)
+      const message = event.data as DesktopSelectionMessage
+      if (message.error) {
+        reject(new Error(message.error))
+      } else if (!message.selectionId) {
+        resolve(null)
+      } else if (
+        !Array.isArray(message.fileNames) ||
+        !message.fileNames.every((fileName) => typeof fileName === 'string')
+      ) {
+        reject(new Error('O aplicativo desktop retornou uma seleção inválida.'))
+      } else {
+        resolve({
+          selectionId: message.selectionId,
+          fileNames: message.fileNames,
+        })
+      }
+    }
+
+    webView.addEventListener('message', onMessage)
+    try {
+      webView.postMessage({
+        type: kind === 'folder' ? 'select-folder' : 'select-files',
+        requestId,
+      })
+    } catch (error: unknown) {
+      webView.removeEventListener('message', onMessage)
+      reject(error)
+    }
+  })
 }
 
 export async function importImages(
@@ -241,6 +346,31 @@ export async function deleteOperation(id: number): Promise<void> {
 
 export function listZones(operationId: number, signal?: AbortSignal): Promise<ZoneDto[]> {
   return requestJson<ZoneDto[]>(`/api/operations/${operationId}/zones`, { signal })
+}
+
+export function listZoneImages(
+  operationId: number,
+  zoneId: number,
+  page: number,
+  pageSize: number,
+  signal?: AbortSignal,
+): Promise<ZoneImagesPageDto> {
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  })
+  return requestJson<ZoneImagesPageDto>(
+    `/api/operations/${operationId}/zones/${zoneId}/images?${query}`,
+    { signal },
+  )
+}
+
+export function getZoneImageContentUrl(
+  operationId: number,
+  zoneId: number,
+  imageId: number,
+): string {
+  return `/api/operations/${operationId}/zones/${zoneId}/images/${imageId}/content`
 }
 
 export function createZone(operationId: number, zone: ZoneRequest): Promise<ZoneDto> {

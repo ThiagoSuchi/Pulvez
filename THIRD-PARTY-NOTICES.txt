@@ -1,0 +1,48 @@
+Third-party software bundled with Pulvez
+
+ExifTool for Windows x64, version 13.71
+
+The official ExifTool Windows x64 archive is redistributed with the Pulvez
+Windows publication:
+https://sourceforge.net/projects/exiftool/files/exiftool-13.71_64.zip/download
+
+The archive SHA-256 published by ExifTool is:
+5f3fbd6803f8e5850aa7c998e3d482b7c3cd6bd2729d642cfa3d7fd85953bd09
+https://exiftool.org/checksums-13.71.txt
+
+The executable is renamed from "exiftool(-k).exe" to "exiftool.exe" as
+documented by the ExifTool installation instructions. The official
+"exiftool_files" directory is included alongside it without modification.
+Its LICENSE, Licenses_Strawberry_Perl.zip, windows_exiftool.txt, and other
+upstream licensing/notice files are retained in the published package.
+
+ExifTool licensing information:
+https://exiftool.org/
+https://github.com/exiftool/exiftool
+
+The Windows package also incorporates the launcher and portable Strawberry
+Perl components. Their notices and licensing information are included in
+"exiftool_files"; see the upstream Windows package information:
+https://oliverbetz.de/pages/Artikel/ExifTool-for-Windows
+https://strawberryperl.com/
+
+The upstream Windows package page links to the launcher sources and describes
+the license terms for its components. The ExifTool source distribution is
+available at https://github.com/exiftool/exiftool.
+
+SkiaSharp 3.119.1
+
+The SkiaSharp managed bindings are distributed under the MIT License. The
+Windows publication includes the upstream license as "SkiaSharp-LICENSE.txt".
+The native Windows runtime and its third-party components are accompanied by
+"SkiaSharp-NativeAssets-Win32-LICENSE.txt" and
+"SkiaSharp-NativeAssets-Win32-THIRD-PARTY-NOTICES.txt", copied from the
+corresponding NuGet package.
+
+SkiaSharp source and licensing information:
+https://github.com/dotnet/SkiaSharp
+https://github.com/google/skia
+
+The Linux native assets are used for local WSL development and tests; a future
+Linux distribution must include the license and third-party notices from the
+matching SkiaSharp.NativeAssets.Linux.NoDependencies package.

@@ -7,3 +7,5 @@
 *.db-shm
 *.db-wal
 /backend/src/Pulvez.Api/appsettings.Local.json
+/backend/src/Pulvez.Api/wwwroot/
+/artifacts/

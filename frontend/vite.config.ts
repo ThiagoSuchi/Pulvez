@@ -4,6 +4,10 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  build: {
+    outDir: '../backend/src/Pulvez.Api/wwwroot',
+    emptyOutDir: true,
+  },
   server: {
     proxy: {
       '/api': 'http://localhost:5080',

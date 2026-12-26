@@ -10,6 +10,7 @@ import {
 } from '../services/api'
 import LotManagement from './LotManagement'
 import ImageImportDialog from './ImageImportDialog'
+import ZoneGallery from './ZoneGallery'
 
 type DialogState =
   | { kind: 'form'; zone: ZoneDto | null }
@@ -40,6 +41,7 @@ function OperationDetails({ operation, onBack }: OperationDetailsProps) {
   const [dialogError, setDialogError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [isImageImportOpen, setIsImageImportOpen] = useState(false)
+  const [selectedZone, setSelectedZone] = useState<ZoneDto | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -104,33 +106,46 @@ function OperationDetails({ operation, onBack }: OperationDetailsProps) {
     <>
       <div className="page-heading">
         <div>
-          <button className="back-link" onClick={onBack}>
-            ← Voltar para operações
-          </button>
-          <p className="eyebrow">OPERAÇÃO</p>
-          <h1>{operation.name}</h1>
-          <p className="page-description">
-            Gerencie as zonas geográficas desta operação.
-          </p>
-        </div>
-        <div className="page-heading-actions">
           <button
-            className="button button-secondary"
-            onClick={() => setIsImageImportOpen(true)}
-          >
-            Importar fotografias
-          </button>
-          <button
-            className="button button-primary"
+            className="back-link"
             onClick={() => {
-              setDialogError(null)
-              setDialog({ kind: 'form', zone: null })
+              if (selectedZone) {
+                setSelectedZone(null)
+              } else {
+                onBack()
+              }
             }}
           >
-            <span className="button-plus" aria-hidden="true">+</span>
-            Nova zona
+            {selectedZone ? '← Voltar para zonas' : '← Voltar para operações'}
           </button>
+          <p className="eyebrow">{selectedZone ? 'GALERIA DA ZONA' : 'OPERAÇÃO'}</p>
+          <h1>{selectedZone?.name ?? operation.name}</h1>
+          <p className="page-description">
+            {selectedZone
+              ? 'Fotografias importadas nesta zona.'
+              : 'Gerencie as zonas geográficas desta operação.'}
+          </p>
         </div>
+        {!selectedZone && (
+          <div className="page-heading-actions">
+            <button
+              className="button button-secondary"
+              onClick={() => setIsImageImportOpen(true)}
+            >
+              Importar fotografias
+            </button>
+            <button
+              className="button button-primary"
+              onClick={() => {
+                setDialogError(null)
+                setDialog({ kind: 'form', zone: null })
+              }}
+            >
+              <span className="button-plus" aria-hidden="true">+</span>
+              Nova zona
+            </button>
+          </div>
+        )}
       </div>
 
       {notice && (
@@ -146,6 +161,13 @@ function OperationDetails({ operation, onBack }: OperationDetailsProps) {
         </div>
       )}
 
+      {selectedZone ? (
+        <ZoneGallery
+          key={selectedZone.id}
+          operationId={operation.id}
+          zone={selectedZone}
+        />
+      ) : (
       <section className="operations-panel" aria-labelledby="zones-title">
         <div className="panel-heading">
           <div>
@@ -208,12 +230,26 @@ function OperationDetails({ operation, onBack }: OperationDetailsProps) {
               <article className="operation-item zone-item" key={zone.id}>
                 <div className="operation-symbol" aria-hidden="true">Z</div>
                 <div className="operation-details">
-                  <h3>{zone.name}</h3>
+                  <h3>
+                    <button
+                      className="zone-title-button"
+                      onClick={() => setSelectedZone(zone)}
+                    >
+                      {zone.name}
+                    </button>
+                  </h3>
                   <p className="operation-description">
                     Criada em {new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' }).format(new Date(zone.createdAt))}
                   </p>
                 </div>
                 <div className="operation-actions">
+                  <button
+                    className="button button-secondary"
+                    onClick={() => setSelectedZone(zone)}
+                    aria-label={`Ver fotografias da zona ${zone.name}`}
+                  >
+                    Fotografias
+                  </button>
                   <button
                     className="button button-secondary"
                     onClick={() => {
@@ -240,8 +276,9 @@ function OperationDetails({ operation, onBack }: OperationDetailsProps) {
           </div>
         )}
       </section>
+      )}
 
-      <LotManagement operation={operation} zones={zones} />
+      {!selectedZone && <LotManagement operation={operation} zones={zones} />}
 
       {isImageImportOpen && (
         <ImageImportDialog

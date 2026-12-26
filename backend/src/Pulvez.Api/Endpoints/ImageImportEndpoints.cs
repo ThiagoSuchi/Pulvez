@@ -24,6 +24,7 @@ public static class ImageImportEndpoints
         ImageImportRequestDto? request,
         AppDbContext db,
         ImageImportService importer,
+        ImageImportSelectionStore selectionStore,
         HttpContext context,
         CancellationToken cancellationToken)
     {
@@ -45,47 +46,94 @@ public static class ImageImportEndpoints
             });
         }
 
-        var pathError = importer.ValidateDirectory(request?.DirectoryPath, out var directoryPath);
-        if (pathError is not null)
+        if (request is null)
         {
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
-                ["directoryPath"] = [pathError],
+                ["selection"] = ["Informe uma seleção de arquivos ou o caminho de uma pasta."],
             });
         }
 
+        IReadOnlyList<string>? selectedFilePaths = null;
+        string? directoryPath = null;
         long found;
-        try
+        if (request.SelectionId is Guid selectionId)
         {
-            found = importer.CountFiles(directoryPath);
+            if (request.DirectoryPath is not null)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["selection"] = ["Informe uma seleção de arquivos ou uma pasta, não ambos."],
+                });
+            }
+
+            if (!selectionStore.TryTakeSelection(selectionId, out selectedFilePaths))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["selectionId"] = ["A seleção expirou ou não está mais disponível. Selecione novamente."],
+                });
+            }
+
+            found = selectedFilePaths.Count;
         }
-        catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException or NotSupportedException)
+        else
         {
-            return Results.Problem(
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Não foi possível ler a pasta",
-                detail: "Verifique as permissões da pasta e tente novamente.");
+            var pathError = importer.ValidateDirectory(request.DirectoryPath, out directoryPath);
+            if (pathError is not null)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["directoryPath"] = [pathError],
+                });
+            }
+
+            try
+            {
+                found = importer.CountFiles(directoryPath);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "Não foi possível ler a pasta",
+                    detail: "Verifique as permissões da pasta e tente novamente.");
+            }
         }
 
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentType = "application/x-ndjson; charset=utf-8";
         context.Response.Headers.CacheControl = "no-cache";
 
-        await importer.ImportAsync(
-            operationId,
-            request!.ZoneId,
-            directoryPath,
-            found,
-            async progress =>
-            {
-                await context.Response.WriteAsync(
-                    JsonSerializer.Serialize(progress, JsonOptions),
-                    cancellationToken);
-                await context.Response.WriteAsync("\n", cancellationToken);
-                await context.Response.Body.FlushAsync(cancellationToken);
-            },
-            cancellationToken);
+        async Task ReportProgressAsync(ImageImportProgressDto progress)
+        {
+            await context.Response.WriteAsync(
+                JsonSerializer.Serialize(progress, JsonOptions),
+                cancellationToken);
+            await context.Response.WriteAsync("\n", cancellationToken);
+            await context.Response.Body.FlushAsync(cancellationToken);
+        }
+
+        if (selectedFilePaths is not null)
+        {
+            await importer.ImportSelectedAsync(
+                operationId,
+                request.ZoneId,
+                selectedFilePaths,
+                ReportProgressAsync,
+                cancellationToken);
+        }
+        else
+        {
+            await importer.ImportAsync(
+                operationId,
+                request.ZoneId,
+                directoryPath!,
+                found,
+                ReportProgressAsync,
+                cancellationToken);
+        }
 
         return Results.Empty;
     }
